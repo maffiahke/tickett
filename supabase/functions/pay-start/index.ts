@@ -1,8 +1,10 @@
-// Sends the M-Pesa / Airtel Money PIN prompt to the customer's phone via Flutterwave.
-// The money lands in the Flutterwave merchant account, which pays out to PAYEE_NUMBER
-// (set the payout/settlement account in the Flutterwave dashboard to that number).
+// Sends an M-Pesa STK push (PIN prompt) to the customer's phone via Stack Hero.
+// Docs: https://stackhero.co.ke/docs
+// The money lands in the linked till, paybill or bank account. In the Stack Hero
+// portal set the linked account's webhook URL to
+//   https://<project>.supabase.co/functions/v1/pay-webhook
 //
-// Secrets (supabase secrets set ...): FLW_SECRET_KEY, optional UGX_PER_KES (default 28)
+// Secrets (supabase secrets set ...): STACKHERO_ACCOUNT_ID, STACKHERO_SECRET_KEY
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const CORS = {
@@ -24,39 +26,30 @@ Deno.serve(async (req) => {
     if (!o || o.phone !== String(phone).replace(/\s/g, '')) return json({ error: 'ORDER_NOT_FOUND' }, 404);
     if (o.status !== 'pending') return json({ error: 'ORDER_NOT_PENDING' }, 409);
 
-    const digits = o.phone.replace(/\D/g, '');
-    const txRef = `${o.ref}_${Date.now()}`;
-    const base = {
-      tx_ref: txRef,
-      email: o.email,
-      fullname: `${o.first_name} ${o.last_name}`,
-      phone_number: digits,
-    };
+    if (method !== 'mpesa') return json({ error: 'METHOD_NOT_SUPPORTED' }, 400);
+    if (!o.phone.startsWith('+254')) return json({ error: 'MPESA_KENYA_ONLY' }, 400);
+    if (!Number.isInteger(o.total) || o.total < 1 || o.total > 250000) return json({ error: 'INVALID_AMOUNT' }, 400);
 
-    let type: string, body: Record<string, unknown>;
-    if (method === 'mpesa') {
-      if (!o.phone.startsWith('+254')) return json({ error: 'MPESA_KENYA_ONLY' }, 400);
-      type = 'mpesa';
-      body = { ...base, amount: o.total, currency: 'KES' };
-    } else if (method === 'airtel') {
-      if (!o.phone.startsWith('+256')) return json({ error: 'AIRTEL_UGANDA_ONLY' }, 400);
-      type = 'mobile_money_uganda';
-      const rate = Number(Deno.env.get('UGX_PER_KES') ?? '28');
-      body = { ...base, amount: Math.round(o.total * rate), currency: 'UGX', network: 'AIRTEL' };
-    } else {
-      return json({ error: 'METHOD_NOT_PROMPTABLE' }, 400);
-    }
-
-    const r = await fetch(`https://api.flutterwave.com/v3/charges?type=${type}`, {
+    const r = await fetch('https://stackhero.co.ke/v1/stkpush', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${Deno.env.get('FLW_SECRET_KEY')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        account_id: Deno.env.get('STACKHERO_ACCOUNT_ID'),
+        secret_key: Deno.env.get('STACKHERO_SECRET_KEY'),
+        phone: o.phone,
+        amount: o.total,
+        reference: o.ref,
+        description: 'Talanta tickets',
+      }),
     });
     const j = await r.json();
-    if (!r.ok || j.status !== 'success') {
-      console.error('flutterwave', JSON.stringify(j));
-      return json({ error: 'CHARGE_FAILED' }, 502);
+    if (!r.ok || !j.success) {
+      console.error('stackhero', JSON.stringify(j));
+      return json({ error: 'STK_FAILED' }, 502);
     }
+    // Keep the transaction id so the webhook and support can trace the payment.
+    const txId = String(j.data?.transaction_request_id ?? '');
+    if (txId) await sb.from('orders').update({ pay_ref: txId }).eq('ref', o.ref);
     return json({ ok: true });
   } catch (e) {
     console.error(e);

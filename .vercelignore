@@ -1,0 +1,9 @@
+# Not part of the static website. Deploy these through Supabase, not Vercel.
+supabase/
+.claude/
+match info/
+1.png
+2.png
+3.png
+4.png
+5.png

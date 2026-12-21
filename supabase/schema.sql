@@ -25,7 +25,8 @@ create table if not exists public.orders (
   last_name      text not null,
   phone          text not null,
   email          text not null,
-  payment_method text not null check (payment_method in ('mpesa','airtel','card')),
+  -- M-Pesa and USDT (TRC20) are offered online; airtel/card stay allowed so older orders remain valid
+  payment_method text not null check (payment_method in ('mpesa','usdt','airtel','card')),
   total          int  not null,
   status         text not null default 'pending' check (status in ('pending','paid','cancelled')),
   created_at     timestamptz not null default now(),
@@ -116,7 +117,7 @@ begin
     raise exception 'INVALID_NAME'; end if;
   if p_phone !~ '^\+[0-9]{9,15}$' then raise exception 'INVALID_PHONE'; end if;
   if p_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(p_email) > 200 then raise exception 'INVALID_EMAIL'; end if;
-  if p_method not in ('mpesa','airtel','card') then raise exception 'INVALID_METHOD'; end if;
+  if p_method not in ('mpesa','usdt') then raise exception 'INVALID_METHOD'; end if;
   if jsonb_typeof(p_seats) <> 'array' then raise exception 'INVALID_SEATS'; end if;
   v_n := jsonb_array_length(p_seats);
   if v_n < 1 or v_n > 10 then raise exception 'INVALID_SEAT_COUNT'; end if;
