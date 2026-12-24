@@ -516,6 +516,8 @@ for(const s of SECTIONS){
 const ACC=range(1,28).map(i=>({id:'A'+String(i).padStart(2,'0'),label:'A'+String(i).padStart(2,'0'),name:'Accessible A'+String(i).padStart(2,'0'),group:'ACC',level:1,ph:'phase2',st:'soon',virtual:true}));
 const ALL=SECTIONS.concat(ACC); ACC.forEach(a=>BY[a.id]=a);
 const price=s=>s.price!=null?s.price:(PH[s.ph].price||0);
+// Price tier for a section: match the live price to a phase card (Platinum is always its own card).
+const tierOf=s=>s.ph==='pplat'?PH.pplat:(PHASES.find(p=>!p.perSeat&&p.price===price(s))||PH[s.ph]||PHASES[0]);
 // sections whose seats are drawn when zoomed in
 const hasSeats=s=>s.st!=='blank'&&s.st!=='res'&&(s.ring==='L1'||s.ring==='L2'||s.st==='av'||s.st==='so');
 
@@ -567,7 +569,7 @@ function applyClasses(){
     if(s.st==='av'&&s.left<=10) cls.push('low');
     if(s.kind==='plat') cls.push('plat');
     if(!levels[s.level]) cls.push('off');
-    if(priceSel&&s.st==='av'&&s.ph!==priceSel) cls.push('dim');
+    if(priceSel&&s.st==='av'&&tierOf(s).id!==priceSel) cls.push('dim');
     if(hasSeats(s)) cls.push('lv12');
     s.el.setAttribute('class','sec '+cls.join(' '));
     if(s.lab) s.lab.setAttribute('class','lab '+cls.join(' '));
@@ -731,10 +733,11 @@ function showPop(s){
   }
   pop.className='pop'+(s.kind==='plat'?' green':s.kind==='reserved'?' pink':s.kind==='gold'?' gold':'');
   let h=`<div class="img">${CAM}</div>`;
+  const tier=tierOf(s);
   if(s.st==='res') h+=`<b>${s.name} — not for sale</b>`;
   else if(s.st==='so') h+=`<b>${s.name}</b><span>Sold out</span>`;
-  else if(s.st==='av') h+=`<b>${s.name}</b><span>${PH[s.ph].name} · Level ${s.level}</span><span class="ink">${s.left} seats left${PH[s.ph].perSeat?'':' · '+fmt(price(s))}</span>`;
-  else h+=`<b>${s.name}</b><span>${PH[s.ph].name} · Level ${s.level}</span><span>Sale starting soon</span>`;
+  else if(s.st==='av') h+=`<b>${s.name}</b><span>${tier.name} · Level ${s.level}</span><span class="ink">${s.left} seats left${tier.perSeat?'':' · '+fmt(price(s))}</span>`;
+  else h+=`<b>${s.name}</b><span>${tier.name} · Level ${s.level}</span><span>Sale starting soon</span>`;
   pop.innerHTML=h; pop.style.display='block';
   const w=wrap.getBoundingClientRect(), b=s.el.getBoundingClientRect(), ph=pop.offsetHeight;
   let left=clamp((b.left+b.right)/2-w.left-86,6,w.width-178), top=b.top-w.top-ph-8;
@@ -746,7 +749,7 @@ function showPop(s){
 function showTip(t){
   const s=BY[t.s];
   stip.querySelector('b').textContent=`Sec ${s.label} · Row ${t.row} · Seat ${t.num}`;
-  stip.querySelector('span').textContent= isSel(t)?'Selected · '+fmt(price(s)) : t.st==='a'?`${PH[s.ph].name} · ${fmt(price(s))}` : t.st==='m'?'Your seat' : t.st==='n'?(s.st==='res'?'Reserved: not for sale':'Not yet on sale'):'Taken';
+  stip.querySelector('span').textContent= isSel(t)?'Selected · '+fmt(price(s)) : t.st==='a'?`${tierOf(s).name} · ${fmt(price(s))}` : t.st==='m'?'Your seat' : t.st==='n'?(s.st==='res'?'Reserved: not for sale':'Not yet on sale'):'Taken';
   stip.style.display='block';
   const x=t.x*view.k+view.tx, y=t.y*view.k+view.ty, w=wrap.getBoundingClientRect();
   stip.style.left=clamp(x-stip.offsetWidth/2,6,w.width-stip.offsetWidth-6)+'px';
@@ -814,7 +817,7 @@ function tap(e,target){
 function clickSection(s){
   if(!s||s.st==='blank') return;
   if(s.st==='av'){
-    if(priceSel&&s.ph!==priceSel){toast(`${s.name} isn't in ${PH[priceSel].name}`);return;}
+    if(priceSel&&tierOf(s).id!==priceSel){toast(`${s.name} isn't in ${PH[priceSel].name}`);return;}
     hidePop(); openSection(s);
   }
   else if(s.st==='so') toast(`${s.name}: sold out`);
@@ -879,8 +882,8 @@ $('#plus').onclick=()=>setCount(count+1);
 const ptrack=$('#ptrack');
 function renderPhases(){
   ptrack.innerHTML=PHASES.filter(p=>!p.hidden).map(p=>{
-    if(p.sold) return `<button class="pc sold" disabled><small>${p.name}</small><b>Sold out</b></button>`;
-    const left=SECTIONS.filter(s=>s.st==='av'&&s.ph===p.id).reduce((a,s)=>a+s.left,0);
+    const left=SECTIONS.filter(s=>s.st==='av'&&tierOf(s).id===p.id).reduce((a,s)=>a+s.left,0);
+    if(!left&&p.sold) return `<button class="pc sold" disabled><small>${p.name}</small><b>Sold out</b></button>`;
     return `<button class="pc${priceSel===p.id?' sel':''}" data-p="${p.id}"><small>${p.name}</small><b>${p.perSeat?'Per seat':fmt(p.price)}</b><em>${left.toLocaleString('en-US')} seats left</em></button>`;
   }).join('');
   updArrows();
@@ -908,7 +911,7 @@ function sortSecs(a){
   return a.sort((x,y)=>rank(x)-rank(y)||price(x)-price(y)||ord(x)-ord(y)||numOf(x)-numOf(y));
 }
 function rowHtml(s){
-  const av=s.st==='av', perSeat=PH[s.ph].perSeat;
+  const av=s.st==='av', tier=tierOf(s), perSeat=tier.perSeat;
   let status, right;
   if(av){ status=s.left<=10?`<small class="low">Only ${s.left} left</small>`:`<small>${s.left.toLocaleString('en-US')} seats left</small>`;
           right=perSeat?`<b>Per seat</b>`:`<small>From</small><b>${fmt(price(s))}</b>`; }
@@ -916,7 +919,7 @@ function rowHtml(s){
   else { status='<small>Not yet on sale</small>'; right='<span class="soonlbl">Soon</span>'; }
   let h=`<button class="row${av?'':' soon'}${focus===s.id?' active':''}" data-id="${s.id}">
     <div class="ph${s.kind==='plat'?' green':''}">${CAM}</div>
-    <div class="ri"><b>${s.name}</b><small>${PH[s.ph].name} · Level ${s.level}</small>${status}</div>
+    <div class="ri"><b>${s.name}</b><small>${tier.name} · Level ${s.level}</small>${status}</div>
     <div class="rp">${right}</div></button>`;
   if(focus===s.id&&av&&count>1&&s.rows){
     const m=maxRun(s);
@@ -929,11 +932,11 @@ function renderList(scrollToFocus){
   for(const g of GROUPS){
     if(!levels[g.level]) continue;
     let secs=ALL.filter(s=>s.group===g.id);
-    if(priceSel) secs=secs.filter(s=>s.ph===priceSel);
+    if(priceSel) secs=secs.filter(s=>tierOf(s).id===priceSel);
     if(!secs.length) continue;
     const av=secs.filter(s=>s.st==='av'); avail+=av.length;
     const left=av.reduce((a,s)=>a+s.left,0);
-    const perSeat=av.length&&av.every(s=>PH[s.ph].perSeat);
+    const perSeat=av.length&&av.every(s=>tierOf(s).perSeat);
     const minP=av.length?Math.min(...av.map(price)):0;
     const open=openGroups.has(g.id);
     html+=`<div class="grp${open?' open':''}"><button class="gh" data-g="${g.id}"><div><b>${g.name}</b><small>${g.sub}</small><small>${av.length?left.toLocaleString('en-US')+' seats left':'Not yet on sale'}</small></div>${av.length&&!perSeat?`<div class="from"><small>From</small><b>${fmt(minP)}</b></div>`:''}${CHEV}</button>`;
@@ -990,7 +993,7 @@ function blocks(s,N){
 }
 $('#find').onclick=()=>{
   ensureSeats();
-  const cands=SECTIONS.filter(s=>s.st==='av'&&levels[s.level]&&(!priceSel||s.ph===priceSel))
+  const cands=SECTIONS.filter(s=>s.st==='av'&&levels[s.level]&&(!priceSel||tierOf(s).id===priceSel))
     .sort((a,b)=>price(a)-price(b)||AV_ORDER.indexOf(a.id)-AV_ORDER.indexOf(b.id));
   if(!cands.length){toast('No sections match your filters');return;}
   clearSel();
