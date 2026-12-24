@@ -552,7 +552,7 @@ function renderOrders(){
       <td><b>${esc(o.ref)}</b><small>${when(o.created_at)}</small></td>
       <td><b>${esc(o.first_name)} ${esc(o.last_name)}</b><small><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></small><small><a href="mailto:${esc(o.email)}">${esc(o.email)}</a></small></td>
       <td style="max-width:300px">${seats.map(x=>`<button class="chipseat" data-go="${esc(x.section_id)}|${x.row_no}|${x.seat_no}" title="Show on seat map">${esc(secName(x.section_id))} · R${x.row_no} · S${x.seat_no}</button>`).join('')}</td>
-      <td>${PM[o.payment_method]||esc(o.payment_method)}${o.crypto_amount?`<small>${Number(o.crypto_amount).toFixed(2)} USDT</small>`:''}</td>
+      <td>${PM[o.payment_method]||esc(o.payment_method)}${o.crypto_amount?`<small>${Number(o.crypto_amount).toFixed(2)} USDT</small>`:''}${o.crypto_tx_hash?`<small><a href="https://tronscan.org/#/transaction/${esc(o.crypto_tx_hash)}" target="_blank" rel="noopener" title="${esc(o.crypto_tx_hash)}">TxID ${esc(o.crypto_tx_hash.slice(0,10))}…</a></small>`:''}</td>
       <td><b>${fmt(o.total)}</b></td>
       <td><span class="badge ${o.status}">${OST[o.status]}</span></td>
       <td><div class="acts">${o.status==='pending'?`<button class="btn sm green" data-a="paid">Mark paid</button>`:''}${o.status!=='cancelled'?`<button class="btn sm red" data-a="cancelled">Cancel</button>`:''}</div></td></tr>`;
@@ -573,7 +573,7 @@ $('#ordBody').addEventListener('click',async e=>{
 });
 $('#csv').onclick=()=>{
   const rows=[['Reference','Created','First name','Last name','Phone','E-mail','Payment','Status','Total (KSh)','Seats']];
-  for(const o of shownOrders()) rows.push([o.ref,new Date(o.created_at).toISOString(),o.first_name,o.last_name,o.phone,o.email,(PM[o.payment_method]||o.payment_method)+(o.crypto_amount?` (${Number(o.crypto_amount).toFixed(2)} USDT)`:'')+`${o.pay_ref?' · '+o.pay_ref:''}`,OST[o.status],o.total,
+  for(const o of shownOrders()) rows.push([o.ref,new Date(o.created_at).toISOString(),o.first_name,o.last_name,o.phone,o.email,(PM[o.payment_method]||o.payment_method)+(o.crypto_amount?` (${Number(o.crypto_amount).toFixed(2)} USDT)`:'')+`${o.pay_ref?' · '+o.pay_ref:''}`+`${o.crypto_tx_hash?' · TxID '+o.crypto_tx_hash:''}`,OST[o.status],o.total,
     (o.order_seats||[]).map(x=>`${secName(x.section_id)} Row ${x.row_no} Seat ${x.seat_no}`).join('; ')]);
   const csv=rows.map(r=>r.map(v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(',')).join('\r\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));

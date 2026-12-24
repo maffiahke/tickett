@@ -34,15 +34,17 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
 
-    // Public preview: only the live rate, no order needed.
+    const address = (Deno.env.get('USDT_TRC20_ADDRESS') ?? '').trim();
+    const addressOk = /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address);
+
+    // Public preview: the live rate and the deposit address, no order needed.
     if (body?.rateOnly) {
       const rate = await kesPerUsd();
-      return json({ ok: true, rate });
+      return json(addressOk ? { ok: true, rate, address } : { ok: true, rate });
     }
 
     const { ref, phone } = body ?? {};
-    const address = (Deno.env.get('USDT_TRC20_ADDRESS') ?? '').trim();
-    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) return json({ error: 'CRYPTO_NOT_CONFIGURED' }, 503);
+    if (!addressOk) return json({ error: 'CRYPTO_NOT_CONFIGURED' }, 503);
 
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     const { data: o } = await sb.from('orders')

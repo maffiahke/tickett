@@ -284,6 +284,12 @@ button:disabled{cursor:default}
 .co-crypto .addr{display:flex;gap:6px;margin-top:6px}
 .co-crypto .addr code{flex:1;min-width:0;padding:8px;background:var(--chip);font-size:11.5px;word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace}
 .co-crypto .addr button{flex:none;border:1.5px solid var(--dark);background:var(--panel);color:var(--ink);padding:0 10px;font-weight:700;font-size:12px}
+.co-crypto .addr input{flex:1;min-width:0;padding:8px;background:var(--chip);border:1px solid var(--line);color:var(--ink);font-size:11.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.co-crypto .txmsg{margin-top:8px;font-size:12px;font-weight:600;line-height:1.4}
+.co-crypto .txmsg.ok{color:#0b6932}
+.co-crypto .txmsg.err{color:var(--red)}
+.co-usdt{margin-top:10px}
+.co-usdt[hidden]{display:none}
 
 @media(max-width:900px){
   .layout{grid-template-columns:1fr;height:auto;min-height:0}
@@ -444,6 +450,12 @@ button:disabled{cursor:default}
           <div class="lg"><span style="font-weight:800;font-size:10px;color:#26a17b;letter-spacing:.02em">USDT · TRC20</span></div>
           <b>USDT (Crypto)</b><small>For international buyers</small>
         </button>
+      </div>
+      <div class="co-crypto co-usdt" id="co-usdt-info" hidden>
+        <small>USDT TRC20 address</small>
+        <div class="addr"><code id="co-usdt-addr"></code><button type="button" id="co-usdt-copy">Copy</button></div>
+        <div class="net">Send on the TRON (TRC20) network only. Funds sent on any other network are lost.</div>
+        <p>Send the USDT amount shown below to this address. After you pay, submit the transaction hash so we can confirm it.</p>
       </div>
       <label class="co-terms"><input type="checkbox" id="co-agree"> <span>I agree to the <a href="#" id="co-tos">Terms of Sale</a>.</span></label>
       <div class="co-line"><span>Seats</span><b id="co-seats-total"></b></div>
@@ -1066,7 +1078,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) loadStat
 const co=$('#co'), coForm=$('#co-form'), coDone=$('#co-done'), coErr=$('#co-err'), coBtn=$('#co-submit');
 let payMethod='mpesa', tsWidget=null, tsToken='', busy=false, coSeats=[];
 const METHOD={mpesa:'M-Pesa',usdt:'USDT (TRC20)'};
-let payTotal=0, usdtRate=0, paySeq=0;
+let payTotal=0, usdtRate=0, usdtAddress='', paySeq=0;
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function coTotals(){
   coSeats=[...sel.values()];
@@ -1078,14 +1090,29 @@ function coTotals(){
 // Shows the KES total, or the USDT amount converted from it when USDT is selected.
 function updatePayDisplay(){
   const total=payTotal, seq=++paySeq;
-  if(payMethod!=='usdt'){ $('#co-total').textContent=fmt(total); coBtn.textContent='Pay '+fmt(total); return; }
+  const box=$('#co-usdt-info');
+  if(payMethod!=='usdt'){ box.hidden=true; $('#co-total').textContent=fmt(total); coBtn.textContent='Pay '+fmt(total); return; }
+  box.hidden=false;
+  showUsdtAddress();
   const show=rate=>{ const usdt=Math.ceil(total/rate*100)/100;
     $('#co-total').textContent=fmt(total)+' · '+usdt.toFixed(2)+' USDT';
     coBtn.textContent='Pay '+usdt.toFixed(2)+' USDT'; };
   if(usdtRate>0) show(usdtRate); else { $('#co-total').textContent=fmt(total)+' · … USDT'; coBtn.textContent='Pay with USDT'; }
-  fetchUsdtRate().then(rate=>{ if(seq!==paySeq||payMethod!=='usdt') return; usdtRate=rate; show(rate); })
+  fetchUsdtInfo().then(info=>{ if(seq!==paySeq||payMethod!=='usdt') return; if(info.rate>0){ usdtRate=info.rate; show(info.rate); } if(info.address){ usdtAddress=info.address; showUsdtAddress(); } })
     .catch(()=>{ if(seq===paySeq&&payMethod==='usdt'&&!usdtRate){ $('#co-total').textContent=fmt(total); coBtn.textContent='Pay with USDT'; } });
 }
+// Shows the TRC20 address in the checkout (with a copy button) once we have it.
+function showUsdtAddress(){
+  const code=$('#co-usdt-addr');
+  code.textContent=usdtAddress||'Loading address…';
+  $('#co-usdt-copy').disabled=!usdtAddress;
+}
+$('#co-usdt-copy').onclick=async()=>{
+  if(!usdtAddress) return;
+  const b=$('#co-usdt-copy');
+  try{ await navigator.clipboard.writeText(usdtAddress); b.textContent='Copied'; setTimeout(()=>{b.textContent='Copy';},1600); }
+  catch(_){ const r=document.createRange(); r.selectNodeContents($('#co-usdt-addr')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); }
+};
 function openCheckout(){
   if(!sel.size) return;
   coTotals(); coErr.classList.remove('show'); coForm.hidden=false; coDone.hidden=true;
@@ -1184,14 +1211,14 @@ async function sendPrompt(ref,phone,method){
   const r=await fetch(CFG.supabaseUrl.replace(/\/$/,'')+'/functions/v1/pay-start',{method:'POST',headers:h,body:JSON.stringify({ref,phone,method})});
   return r.ok;
 }
-// Live KES -> USDT rate from the server (1 USDT is pegged to 1 USD).
-async function fetchUsdtRate(){
+// Live KES -> USDT rate and deposit address from the server (1 USDT is pegged to 1 USD).
+async function fetchUsdtInfo(){
   const h={'Content-Type':'application/json',apikey:CFG.supabaseKey};
   if(CFG.supabaseKey.startsWith('eyJ')) h.Authorization='Bearer '+CFG.supabaseKey;
   const r=await fetch(CFG.supabaseUrl.replace(/\/$/,'')+'/functions/v1/usdt-quote',{method:'POST',headers:h,body:JSON.stringify({rateOnly:true})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.ok||!(j.rate>0)) throw new Error('RATE_UNAVAILABLE');
-  return Number(j.rate);
+  return {rate:Number(j.rate), address:j.address?String(j.address):''};
 }
 // Locks the order's USDT amount on the server and returns the TRC20 deposit address.
 async function quoteUsdt(ref,phone){
@@ -1227,6 +1254,9 @@ function showDone(res,seats,phone,email,prompted,crypto){
         <small style="margin-top:10px">USDT TRC20 address</small>
         <div class="addr"><code id="co-addr">${esc(crypto.address)}</code><button type="button" id="co-copy">Copy</button></div>
         <p id="co-paystate" style="margin-top:10px"><b>Send exactly ${crypto.usdt.toFixed(2)} USDT.</b> Your tickets are e-mailed as soon as the payment is confirmed.</p>
+        <small style="margin-top:12px">Paid? Submit your transaction hash</small>
+        <div class="addr"><input type="text" id="co-tx" placeholder="Transaction hash (64 characters)" autocomplete="off" spellcheck="false" maxlength="70" aria-label="Transaction hash"><button type="button" id="co-tx-btn">Submit</button></div>
+        <div class="txmsg" id="co-txmsg"></div>
       </div>`
     :prompted
       ?`<p id="co-paystate"><b>Check your phone.</b> A ${METHOD[payMethod]} prompt was sent to <b>${esc(phone)}</b>. Enter your PIN to pay.</p>`
@@ -1247,6 +1277,25 @@ function showDone(res,seats,phone,email,prompted,crypto){
     try{ await navigator.clipboard.writeText(crypto.address); cp.textContent='Copied'; setTimeout(()=>{cp.textContent='Copy';},1600); }
     catch(_){ const el=$('#co-addr'); if(el){ const r=document.createRange(); r.selectNodeContents(el); const s=getSelection(); s.removeAllRanges(); s.addRange(r); } }
   };
+  // Buyer pastes the TRON transaction hash after paying; the server saves it on the order.
+  const tb=$('#co-tx-btn'), ti=$('#co-tx'), tm=$('#co-txmsg');
+  if(tb&&crypto&&ti&&tm){
+    tb.onclick=async()=>{
+      const h=ti.value.trim();
+      tm.className='txmsg err';
+      if(!/^(0x)?[0-9a-fA-F]{64}$/.test(h)){ tm.textContent='Paste a valid TRON transaction hash (64 characters).'; ti.focus(); return; }
+      tb.disabled=true; tb.textContent='Submitting…'; tm.textContent='';
+      try{
+        await rpc('submit_tx_hash',{p_ref:res.ref,p_phone:phone,p_hash:h});
+        ti.disabled=true; tb.hidden=true; tm.className='txmsg ok';
+        tm.innerHTML='<b>Transaction hash received.</b> We will check the payment and confirm your tickets.';
+      }catch(x){
+        tb.disabled=false; tb.textContent='Submit';
+        const m=x.message;
+        tm.textContent=m==='INVALID_HASH'?'Paste a valid TRON transaction hash (64 characters).':m==='HASH_ALREADY_USED'?'This transaction hash is already used on another order.':'Could not submit the hash. Check your connection and try again.';
+      }
+    };
+  }
 }
 
 /* ================= INIT ================= */
