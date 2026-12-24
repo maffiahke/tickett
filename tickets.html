@@ -54,7 +54,6 @@ button:disabled{cursor:default}
 .ev span{display:block;font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr{margin-left:auto;display:flex;align-items:center;gap:22px;flex:none}
 .tr button{display:grid;place-items:center;width:26px;height:26px}
-.login{font-weight:700;font-size:15px}
 
 /* ---------- LAYOUT ---------- */
 .layout{display:grid;grid-template-columns:1fr 330px;gap:12px;padding:12px 15px 15px;height:calc(100vh - 65px);min-height:560px}
@@ -333,7 +332,6 @@ button:disabled{cursor:default}
     <button id="theme" aria-label="Toggle dark mode">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
     </button>
-    <a class="login" href="#" id="login">Log in</a>
   </div>
 </header>
 
@@ -1025,7 +1023,6 @@ $('#share').onclick=async()=>{
     else{await navigator.clipboard.writeText(location.href);toast('Link copied');}
   }catch(_){}
 };
-$('#login').onclick=e=>{e.preventDefault();toast('Log in is coming soon');};
 const root=document.documentElement;
 try{ if(localStorage.getItem('theme')==='dark') root.dataset.theme='dark'; }catch(_){}
 $('#theme').onclick=()=>{
